@@ -11,7 +11,9 @@ canvas.freeDrawingBrush.color = 'black';
 canvas.freeDrawingBrush.strokeLineCap = 'round';
 canvas.freeDrawingBrush.strokeLineJoin = 'round';
 
-const PROJECT_STORAGE_KEY = 'physics_drawing_board_project_v1';
+const LEGACY_PROJECT_STORAGE_KEY = 'physics_drawing_board_project_v1';
+const ACCOUNT_PROJECT_STORAGE_PREFIX = 'physics_drawing_board_project_v2:';
+let activeAccount = '';
 const HISTORY_LIMIT = 40;
 let history = [];
 let historyIndex = -1;
@@ -29,8 +31,13 @@ function updateHistoryButtons() {
     if (redoBtn) redoBtn.style.opacity = historyIndex < history.length - 1 ? '1' : '.35';
 }
 
+function getAccountProjectKey() {
+    return ACCOUNT_PROJECT_STORAGE_PREFIX + encodeURIComponent(activeAccount);
+}
+
 function persistProject() {
-    try { localStorage.setItem(PROJECT_STORAGE_KEY, getCanvasJson()); } catch (e) {}
+    if (!activeAccount) return;
+    try { localStorage.setItem(getAccountProjectKey(), getCanvasJson()); } catch (e) {}
 }
 
 function recordHistory() {
@@ -83,7 +90,12 @@ function redo() {
 
 function restoreAutoSavedProject() {
     var saved = '';
-    try { saved = localStorage.getItem(PROJECT_STORAGE_KEY) || ''; } catch (e) {}
+    try {
+        saved = localStorage.getItem(getAccountProjectKey()) || '';
+        if (activeAccount === 'admin') {
+            document.getElementById('downloadLegacyProject').hidden = !localStorage.getItem(LEGACY_PROJECT_STORAGE_KEY);
+        }
+    } catch (e) {}
     if (!saved) { recordHistory(); return; }
     try {
         loadCanvasJson(saved, function() {
@@ -96,10 +108,19 @@ function restoreAutoSavedProject() {
     }
 }
 
+function downloadProject(json, filename) {
+    var blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    triggerDownload(URL.createObjectURL(blob), filename);
+}
+
 function saveProjectFile() {
-    var blob = new Blob([getCanvasJson()], { type: 'application/json;charset=utf-8' });
-    var url = URL.createObjectURL(blob);
-    triggerDownload(url, 'physics-board.json');
+    downloadProject(getCanvasJson(), 'physics-board.json');
+}
+
+function downloadLegacyProject() {
+    if (activeAccount !== 'admin') return;
+    var saved = localStorage.getItem(LEGACY_PROJECT_STORAGE_KEY);
+    if (saved) downloadProject(saved, 'physics-board-legacy.json');
 }
 
 function loadProjectFile(event) {
@@ -152,6 +173,8 @@ function doLogin() {
     if (!user) return alert("请输入账号");
     
     if (typeof checkUser === 'function' && checkUser(user, pass)) {
+        if (activeAccount) return;
+        activeAccount = user;
         document.getElementById('loginLayer').style.display = 'none';
         document.getElementById('appLayer').style.display = 'flex';
         document.getElementById('currentUserDisplay').innerText = "用户: " + user;
